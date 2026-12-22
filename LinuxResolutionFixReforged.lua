@@ -3,6 +3,8 @@ local addonName, ns = ...
 local L = ns.L
 
 local LOGIN_CHECK_DELAY = 1.5
+local FULLSCREEN_RESET_DELAY = 5.0
+local RESOLUTION_CHECK_DELAY = 1.0
 local PREFIX = "|cff33ff99Linux Resolution Fix Reforged|r: "
 
 local function Print(message)
@@ -136,10 +138,45 @@ local function CheckResolution()
 end
 
 local function ApplyResolution()
+    if not backend then return end
+
     local width, height = backend.GetTarget()
     if not width then return end
+
+    -- Only use the fullscreen fallback on compatible
+    -- modern clients already configured for fullscreen.
+    local canResetFullscreen =
+        backend == modernBackend
+        and type(RestartGx) == "function"
+        and type(SetCVar) == "function"
+        and GetCVar("gxMaximize") == "1"
+
+    button:Disable()
+
+    -- Try the original correction method first.
     backend.Apply(width, height)
-    After(1, CheckResolution)
+
+    After(RESOLUTION_CHECK_DELAY, function()
+
+        if CheckResolution() or not canResetFullscreen then
+            button:Enable()
+            return
+        end
+
+        -- Fallback for persistent fullscreen resolution issues.
+        SetCVar("gxMaximize", 0)
+        RestartGx()
+
+        After(FULLSCREEN_RESET_DELAY, function()
+            SetCVar("gxMaximize", 1)
+            RestartGx()
+
+            After(RESOLUTION_CHECK_DELAY, function()
+                CheckResolution()
+                button:Enable()
+            end)
+        end)
+    end)
 end
 
 button:SetScript("OnClick", ApplyResolution)
